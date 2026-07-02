@@ -1,0 +1,46 @@
+## Summary
+A memory leak exists in `optfile_lookup()` when processing command‑line options. The function allocates 12 bytes via `xmalloc` but never frees them, causing a detectable leak under LeakSanitizer.
+
+## Vulnerability Details
+**Program**: cflow (GNU cflow)  
+**Version**: 1.8  
+**Crash Type**: memory leak (LeakSanitizer)  
+**Root Cause**: Allocated memory in `optfile_lookup()` is not freed.
+
+## ASAN Report
+=================================================================
+==2851375==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 12 byte(s) in 1 object(s) allocated from:
+    #0 0x76d2054fd9c7 in malloc ../../../../src/libsanitizer/asan/asan_malloc_linux.cpp:69
+    #1 0x576b80ccf9bc in xmalloc /home/xmut/wyf/LLM-optionFuzz/benchlatest/cflow-asan/cflow-1.8/gnu/xmalloc.c:47
+    #2 0x576b80c95bfd in optfile_lookup /home/xmut/wyf/LLM-optionFuzz/benchlatest/cflow-asan/cflow-1.8/src/main.c:1167
+    #3 0x576b80c97294 in init_hook /home/xmut/wyf/LLM-optionFuzz/benchlatest/cflow-asan/cflow-1.8/src/main.c:1327
+    #4 0x576b80cbeeac in parseopt_getopt parseopt/parseopt.c:779
+    #5 0x576b80c97dcd in main /home/xmut/wyf/LLM-optionFuzz/benchlatest/cflow-asan/cflow-1.8/src/main.c:1433
+    #6 0x76d20502a1c9 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #7 0x76d20502a28a in __libc_start_main_impl ../csu/libc-start.c:360
+    #8 0x576b80c83cd4 in _start (/home/xmut/wyf/LLM-optionFuzz/benchlatest/cflow-asan/cflow-1.8/src/cflow+0x12cd4) (BuildId: b68c232f1087e3924a1190666ec619ea991fe059)
+
+SUMMARY: AddressSanitizer: 12 byte(s) leaked in 1 allocation(s).
+
+## Root Cause
+1. `optfile_lookup()` (main.c:1167) allocates memory via `xmalloc` to store some option‑related data.
+2. The allocated pointer is used during option parsing but is never passed to `free()` when no longer needed.
+3. Upon program exit, the memory remains unreferenced, causing a direct leak.
+
+###Vulnerable Code (main.c:1167)
+```c
+file_name = xmalloc(strlen(name) + strlen(optfilesuf) + 1);
+```
+
+## Proof of Concept
+**PoC File**: cflow_mem_leak
+
+**Reproduction**:
+``bash
+cflow --usage cflow_mem_leak
+```
+
+## Credit
+Yufeng Wu、Zhijie Zhang、Qizhen Xu
